@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login - Quiz Game</title>
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="index.css">
+</head>
+<body class="login-page">
+  <main class="login-card autumn-card">
+    <h1>Quiz Login</h1>
+    <p class="subtitle">Welcome back. Continue your quiz journey.</p>
+
+    <form id="loginForm" novalidate>
+      <input id="email" type="email" placeholder="Email ID" required>
+      <input id="password" type="password" placeholder="Password" required minlength="4">
+      <button id="loginSubmitBtn" type="submit">Login</button>
+      <a href="#" id="forgotLink" class="forgot-link">Forgot Password?</a>
+      <p class="signup-row">Don't have an account? <button id="openSignupLink" class="signup-link-btn" type="button">Sign Up</button></p>
+    </form>
+  </main>
+
+  <div id="signupModal" class="auth-modal hidden">
+    <div class="auth-panel">
+      <h2>Create Account</h2>
+      <form id="signupForm" novalidate>
+        <input id="signupName" type="text" placeholder="Full Name" required>
+        <input id="signupEmail" type="email" placeholder="Email ID" required>
+        <input id="signupPassword" type="password" placeholder="Password" required minlength="4">
+        <input id="signupConfirmPassword" type="password" placeholder="Confirm Password" required minlength="4">
+        <div class="otp-row">
+          <input id="signupOtp" type="text" placeholder="OTP (6 digits)" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+          <button id="signupRequestOtpBtn" class="otp-request-btn" type="button">Send OTP</button>
+        </div>
+        <p id="signupOtpStatus" class="otp-status" aria-live="polite"></p>
+        <button id="signupSubmitBtn" type="submit">Sign Up</button>
+      </form>
+      <button id="signupCloseBtn" class="close-btn" type="button">Close</button>
+    </div>
+  </div>
+
+  <div id="forgotModal" class="auth-modal hidden">
+    <div class="auth-panel">
+      <h2>Reset Password</h2>
+      <form id="forgotForm" novalidate>
+        <input id="forgotEmail" type="email" placeholder="Registered Email ID" required>
+        <p id="forgotStatus" class="otp-status" aria-live="polite"></p>
+        <button id="forgotSubmitBtn" type="submit">Send Reset Link</button>
+      </form>
+      <button id="forgotCloseBtn" class="close-btn" type="button">Close</button>
+    </div>
+  </div>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    import {
+      registerUser,
+      loginUser,
+      fetchUserDoc,
+      sendPasswordResetLink
+    } from "./firebase-service.js";
+
+    const EMAIL_REGEX = /^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$/;
+    const USER_UID_KEY = "quiz_user_uid";
+    const USER_EMAIL_KEY = "quiz_user_email";
+    const USER_FULL_NAME_KEY = "quiz_user_full_name";
+    const loginForm = $("loginForm");
+    const signupForm = $("signupForm");
+    const forgotForm = $("forgotForm");
+    const forgotLink = $("forgotLink");
+    const openSignupLink = $("openSignupLink");
+    const signupModal = $("signupModal");
+    const signupCloseBtn = $("signupCloseBtn");
+    const forgotModal = $("forgotModal");
+    const forgotCloseBtn = $("forgotCloseBtn");
+    const emailInput = $("email");
+    const passwordInput = $("password");
+    const loginSubmitBtn = $("loginSubmitBtn");
+    const signupNameInput = $("signupName");
+    const signupEmailInput = $("signupEmail");
+    const signupPasswordInput = $("signupPassword");
+    const signupConfirmPasswordInput = $("signupConfirmPassword");
+    const signupSubmitBtn = $("signupSubmitBtn");
+    const forgotEmailInput = $("forgotEmail");
+    const forgotSubmitBtn = $("forgotSubmitBtn");
+    const forgotStatus = $("forgotStatus");
+    const signupOtpInput = $("signupOtp");
+    const signupRequestOtpBtn = $("signupRequestOtpBtn");
+    const signupOtpStatus = $("signupOtpStatus");
+    const OTP_CODE_REGEX = /^\d{6}$/;
+    const OTP_API_BASE = window.OTP_API_BASE || "http://localhost:4000";
+    let otpRequestEmail = "";
+    const normalize = (v) => (v == null ? "" : String(v).trim());
+    const validCreds = (email, password) => EMAIL_REGEX.test(email) && password && password.length >= 4;
+    const setSubmitting = (btn, on, idle, busy) => {
+      if (!btn) return;
+      btn.disabled = on;
+      btn.textContent = on ? busy : idle;
+      btn.style.opacity = on ? "0.75" : "1";
+    };
+    const storeSession = (user, data) => {
+      if (!user) return;
+      localStorage.setItem(USER_UID_KEY, user.uid);
+      localStorage.setItem(USER_EMAIL_KEY, user.email || "");
+      const name = (data && data.fullName) || user.displayName || "";
+      if (name) localStorage.setItem(USER_FULL_NAME_KEY, name);
+    };
+
+    const showOtpStatus = (message, state = "info") => {
+      if (!signupOtpStatus) return;
+      signupOtpStatus.textContent = message || "";
+      signupOtpStatus.className = `otp-status ${state}`;
+    };
+
+    const showForgotOtpStatus = (message, state = "info") => {
+      if (!forgotStatus) return;
+      forgotStatus.textContent = message || "";
+      forgotStatus.className = `otp-status ${state}`;
+    };
+
+    const setOtpButtonState = (disabled, label) => {
+      if (!signupRequestOtpBtn) return;
+      signupRequestOtpBtn.disabled = disabled;
+      signupRequestOtpBtn.textContent = label;
+      signupRequestOtpBtn.style.opacity = disabled ? "0.6" : "1";
+    };
+    const setOtpButtonVisible = (visible) => {
+      if (!signupRequestOtpBtn) return;
+      signupRequestOtpBtn.style.display = visible ? "" : "none";
+    };
+    const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    function parseBridgeResponse(value) {
+      if (!value) {
+        return { success: false, message: "OTP helper unavailable. Launch the desktop app." };
+      }
+      try {
+        return JSON.parse(value);
+      } catch (error) {
+        return { success: false, message: "Unexpected response from OTP helper." };
+      }
+    }
+
+    function getOtpBridge() {
+      if (window.otpBridge && typeof window.otpBridge.sendOtp === "function") {
+        return window.otpBridge;
+      }
+      return null; // In plain browser builds we don't have the native bridge.
+    }
+
+    async function sendOtpViaApi(email) {
+      const response = await fetch(`${OTP_API_BASE}/send-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to send OTP.");
+      }
+    }
+
+    async function verifyOtpViaApi(email, otp) {
+      const response = await fetch(`${OTP_API_BASE}/verify-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, otp })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "OTP verification failed.");
+      }
+    }
+
+    async function requestSignupOtpFor(email) {
+      if (!EMAIL_REGEX.test(email)) {
+        throw new Error("Enter a valid email before requesting OTP.");
+      }
+      const bridge = getOtpBridge();
+      if (!bridge) {
+        await sendOtpViaApi(email);
+        otpRequestEmail = email;
+        showOtpStatus("OTP sent to your inbox.", "success");
+        setOtpButtonVisible(false);
+        return;
+      }
+      setOtpButtonState(true, "Sending...");
+      await nextTick(); // allow paint
+      try {
+        const data = parseBridgeResponse(bridge.sendOtp(email));
+        if (!data.success) {
+          throw new Error(data.message || "Unable to send OTP.");
+        }
+        otpRequestEmail = email;
+        showOtpStatus("OTP sent to your inbox.", "success");
+        setOtpButtonVisible(false);
+      } finally {
+        setOtpButtonState(false, "Send OTP");
+      }
+    }
+
+    async function verifyOtpForSignup(email, otp) {
+      if (otpRequestEmail !== email) {
+        throw new Error("Request OTP for this email before verifying.");
+      }
+      const bridge = getOtpBridge();
+      if (!bridge) {
+        await verifyOtpViaApi(email, otp);
+        otpRequestEmail = "";
+        if (signupOtpInput) signupOtpInput.value = "";
+        showOtpStatus("OTP verified.", "success");
+        return;
+      }
+      const data = parseBridgeResponse(bridge.verifyOtp(email, otp));
+      if (!data.success) {
+        throw new Error(data.message || "OTP verification failed.");
+      }
+      otpRequestEmail = "";
+      if (signupOtpInput) signupOtpInput.value = "";
+      showOtpStatus("OTP verified.", "success");
+    }
+
+    async function ensureOtpVerified(email) {
+      if (!getOtpBridge()) {
+        const otpValue = normalize(signupOtpInput?.value);
+        if (!OTP_CODE_REGEX.test(otpValue)) {
+          throw new Error("Enter the 6-digit OTP sent to your email.");
+        }
+        await verifyOtpForSignup(email, otpValue);
+        return;
+      }
+      const otpValue = normalize(signupOtpInput?.value);
+      if (!OTP_CODE_REGEX.test(otpValue)) {
+        throw new Error("Enter the 6-digit OTP sent to your email.");
+      }
+      await verifyOtpForSignup(email, otpValue);
+    }
+
+    async function handleSignup(event) {
+      event.preventDefault();
+      setSubmitting(signupSubmitBtn, true, "Sign Up", "Creating Account...");
+      try {
+        const fullName = normalize(signupNameInput.value);
+        const email = normalize(signupEmailInput.value);
+        const password = signupPasswordInput.value;
+        const confirmPassword = signupConfirmPasswordInput.value;
+        if (!fullName) return alert("Please enter your full name.");
+        if (!validCreds(email, password)) return alert("Enter a valid email and password.");
+        if (password !== confirmPassword) return alert("Password and confirm password must match.");
+        await ensureOtpVerified(email);
+        const user = await registerUser({ fullName, email, password });
+        storeSession(user, { fullName });
+        alert("Account created. Redirecting to home.");
+        window.location.href = "start.html";
+      } catch (error) {
+        const message = (error && error.message) || "Unable to sign up right now.";
+        alert(message.replace("Firebase: ", ""));
+      } finally {
+        setSubmitting(signupSubmitBtn, false, "Sign Up", "Create Account");
+      }
+    }
+
+    async function handleLogin(event) {
+      event.preventDefault();
+      setSubmitting(loginSubmitBtn, true, "Login", "Signing in...");
+      try {
+        const email = normalize(emailInput.value);
+        const password = passwordInput.value;
+        if (!validCreds(email, password)) return alert("Enter a valid email and password.");
+        const user = await loginUser({ email, password });
+        const userDoc = await fetchUserDoc(user.uid);
+        storeSession(user, userDoc);
+        window.location.href = "start.html";
+      } catch (error) {
+        const code = (error && error.code) || "";
+        const message = (error && error.message) || "";
+        if (
+          code.includes("wrong-password") ||
+          code.includes("invalid-credential") ||
+          message.includes("wrong-password") ||
+          message.includes("invalid-credential")
+        ) {
+          alert("Wrong password.");
+        } else if (code.includes("user-not-found") || message.includes("user-not-found")) {
+          alert("Email not registered.");
+        } else if (message) {
+          alert(message.replace("Firebase: ", ""));
+        } else {
+          alert("Login failed. Please try again.");
+        }
+      } finally {
+        setSubmitting(loginSubmitBtn, false, "Login", "Login");
+      }
+    }
+
+    async function handleForgotSubmit(event) {
+      event.preventDefault();
+      const email = normalize(forgotEmailInput.value);
+      if (!EMAIL_REGEX.test(email)) return alert("Enter a valid email.");
+      setSubmitting(forgotSubmitBtn, true, "Send Reset Link", "Sending...");
+      try {
+        await sendPasswordResetLink(email);
+        showForgotOtpStatus("Reset link sent. Check your email inbox (and spam).", "success");
+      } catch (error) {
+        const message = (error && error.message) || "Unable to send reset link right now.";
+        showForgotOtpStatus(message.replace("Firebase: ", ""), "error");
+      } finally {
+        setSubmitting(forgotSubmitBtn, false, "Send Reset Link", "Send Reset Link");
+      }
+    }
+
+    const openSignupModal = () => {
+      signupForm.reset();
+      otpRequestEmail = "";
+      showOtpStatus("", "info");
+      setOtpButtonVisible(true);
+      signupModal.classList.remove("hidden");
+    };
+    const closeSignupModal = () => signupModal.classList.add("hidden");
+    const openForgotModal = () => {
+      forgotForm.reset();
+      showForgotOtpStatus("", "info");
+      forgotModal.classList.remove("hidden");
+    };
+    const closeForgotModal = () => forgotModal.classList.add("hidden");
+
+    openSignupLink.addEventListener("click", openSignupModal);
+    signupCloseBtn.addEventListener("click", closeSignupModal);
+    signupModal.addEventListener("click", (event) => event.target === signupModal && closeSignupModal());
+    forgotLink.addEventListener("click", (event) => {
+      event.preventDefault();
+      openForgotModal();
+    });
+    forgotCloseBtn.addEventListener("click", closeForgotModal);
+    forgotModal.addEventListener("click", (event) => event.target === forgotModal && closeForgotModal());
+    forgotForm.addEventListener("submit", handleForgotSubmit);
+    signupForm.addEventListener("submit", handleSignup);
+    loginForm.addEventListener("submit", handleLogin);
+    if (signupRequestOtpBtn) {
+      signupRequestOtpBtn.addEventListener("click", async () => {
+        const email = normalize(signupEmailInput.value);
+        try {
+          await requestSignupOtpFor(email);
+        } catch (error) {
+          showOtpStatus((error && error.message) || "Unable to send OTP.", "error");
+        }
+      });
+    }
+  </script>
+</body>
+</html>

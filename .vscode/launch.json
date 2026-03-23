@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "LoginWindow",
+      "request": "launch",
+      "mainClass": "LoginWindow",
+      "projectName": "QUIZ---GAME-main_65fde1b4",
+      "vmArgs": "--module-path \"${workspaceFolder}/javafx-sdk-25.0.2/lib\" --add-modules javafx.controls,javafx.fxml,javafx.web --enable-native-access=javafx.graphics,javafx.web,ALL-UNNAMED"
+    },
+    {
+      "type": "java",
+      "name": "StartingWindow",
+      "request": "launch",
+      "mainClass": "StartingWindow",
+      "projectName": "QUIZ---GAME-main_65fde1b4",
+      "vmArgs": "--module-path \"${workspaceFolder}/javafx-sdk-25.0.2/lib\" --add-modules javafx.controls,javafx.fxml,javafx.web --enable-native-access=javafx.graphics,javafx.web,ALL-UNNAMED"
+    },
+    {
+      "type": "java",
+      "name": "QuizGame (WebView)",
+      "request": "launch",
+      "mainClass": "QuizGame",
+      "projectName": "QUIZ---GAME-main_65fde1b4",
+      "vmArgs": "--module-path \"${workspaceFolder}/javafx-sdk-25.0.2/lib\" --add-modules javafx.controls,javafx.fxml,javafx.web --enable-native-access=javafx.graphics,javafx.web,ALL-UNNAMED"
+    }
+  ]
+}

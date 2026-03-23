@@ -1,0 +1,4 @@
+javafx-sdk-*/
+server/serviceAccountKey.json
+*.dll
+
